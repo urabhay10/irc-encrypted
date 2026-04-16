@@ -1,0 +1,37 @@
+# Build directories
+build/
+pqc/build/
+irc/build/
+
+# Compiled binaries
+irc/server
+irc/client
+pqc/demo
+pqc/kyber_sender
+pqc/kyber_receiver
+pqc/bench_mlkem
+
+# User data (generated at runtime)
+irc/users.json
+
+# Object files and static libs
+*.o
+*.a
+*.so
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+install_manifest.txt
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Secrets / key material
+*.keypair
