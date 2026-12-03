@@ -45,6 +45,8 @@ Alice                          Server                          Bob
 - **Authenticated encryption**: AES-256-GCM provides both confidentiality and integrity. Tampered messages are rejected.
 - **Implicit rejection**: CCA-secure decapsulation — a tampered KEM ciphertext produces a random-looking key, never an error.
 - **Secret key protection**: Private keys stored at `~/.quantumirc/<username>.keypair` with mode `0600`.
+- **Fixed-size frames**: every message is padded to one 512-byte frame (540 B on the wire) before AES-GCM; longer text is split into several frames of the same size, so ciphertext length never reveals message length.
+- **Fixed-time replies**: KEM replies leave exactly 5 ms and delivery receipts exactly 2 ms after the request arrives, whatever the crypto took, so processing time (e.g. ML-KEM decapsulation, which our benchmarks show varies with the ciphertext) is not observable over the network.
 
 ---
 
@@ -59,6 +61,8 @@ ssproj/
 │   │   ├── aead.hpp        ← HKDF-SHA256 + AES-256-GCM (OpenSSL-backed)
 │   │   └── ...
 │   └── src/                ← FIPS 203 implementation (self-contained SHA-3, NTT, etc.)
+│
+├── bitchat/                ← Serverless Bluetooth chat, same crypto (see "bitchat" below)
 │
 └── irc/                    ← IRC chat system (Ghruank Kothare)
     ├── crypto.hpp          ← Thin wrapper: encapsulate / decapsulate / encrypt / decrypt
@@ -233,6 +237,66 @@ All messages are newline-terminated UTF-8 strings over TCP.
 | S → C | `ERROR <reason>` | Protocol error |
 
 **Encrypted message payload format:** `hex( nonce[12 bytes] || tag[16 bytes] || ciphertext[N bytes] )`
+
+---
+
+## bitchat — Bluetooth Mode (no server, no internet)
+
+`bitchat/` is a second front-end on the same `pqc/` library: two laptops chat **directly over Bluetooth Classic (RFCOMM)** — no server, no Wi-Fi, no accounts.
+
+```
+Host (Bob)                                   Joiner (Alice)
+  KeyGen → fresh (ek, dk) for this session
+  ── HELLO <nick> <ek> ─────────────────────────▶
+                                               Encaps(ek) → (K, c)
+  ◀──────────────────────────── KEM <nick> <c> ──
+  Decaps(dk, c) → K          (reply at fixed 5 ms)
+  ── READY ─────────────────────────────────────▶
+  both: key = HKDF-SHA256(K) → AES-256-GCM, 540-byte frames, receipts at fixed 2 ms
+```
+
+- **Fresh keypair every session**: forward secrecy; nothing is stored on disk.
+- **Safety code**: both screens show a 6-digit code = SHA3-256(ek ‖ c). Read it aloud; a mismatch means a man-in-the-middle.
+- **Live stats**: KeyGen / Encaps / Decaps times, handshake time, per-message AES-GCM time, and each delivery's round trip split into the peer's fixed reply time and the radio/network time.
+
+### Build
+
+```bash
+sudo apt install -y g++ cmake libssl-dev libbluetooth-dev
+cd bitchat && mkdir -p build && cd build && cmake .. && make -j4
+```
+
+### Run
+
+```bash
+# both laptops: Bluetooth on and visible
+bluetoothctl power on; bluetoothctl discoverable on; bluetoothctl pairable on
+
+# pair once (from the joining laptop)
+bluetoothctl   # then: scan on → pair <HOST_MAC> → trust <HOST_MAC> → quit
+
+./bitchat host <nick>               # laptop A: prints its Bluetooth MAC and waits
+./bitchat join <HOST_MAC> <nick>    # laptop B
+./bitchat scan                      # list nearby Bluetooth devices
+```
+
+Type messages; `/quit` to leave. To prove no internet is used, turn Wi-Fi off on both laptops (`nmcli radio wifi off`) before chatting.
+
+Fallback over Wi-Fi/LAN with identical crypto (TCP port 6670): `./bitchat host --tcp <nick>` / `./bitchat join --tcp <ip> <nick>`.
+
+### Latency notes
+
+- Crypto per message is ~0.05 ms; the 2 ms reply window is deliberate (timing hardening).
+- Bluetooth adds ~15–20 ms each way, mostly **sniff mode** (radio power-saving wake-up interval) and Wi-Fi/Bluetooth sharing one 2.4 GHz chip. To reduce it: `sudo hcitool lp <PEER_MAC> RSWITCH`, `sudo hciconfig hci0 lp RSWITCH`, and turn Wi-Fi off.
+- Over `--tcp`, Nagle buffering is disabled (`TCP_NODELAY`).
+
+| Symptom | Fix |
+|---|---|
+| `connect(RFCOMM): Host is down` | Host not running yet, or Bluetooth off on the host |
+| `Permission denied` / `Connection refused` | Pair and trust the devices with `bluetoothctl` |
+| `scan` finds nothing | `bluetoothctl discoverable on` on the other laptop |
+
+Limits: 1-to-1 only (no multi-hop mesh relay), Linux only (BlueZ).
 
 ---
 
