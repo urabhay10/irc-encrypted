@@ -34,11 +34,13 @@ Nodes find each other automatically (`⇄ BLE link up`, then `◆ <nick> joined 
 Type to message the current peer; `/to <nick>` switches peer, `/peers` lists peers and hop counts.
 
 ### Showing a real relay with 3 laptops in one room
-All three are in radio range, so force the hop: Alice and Carol ignore each other's direct radio.
+All three are in radio range, so force the hop: Alice and Carol never link to each other (MAC) and
+ignore each other's packets (nick). Some laptop chips stop advertising once they hold a BLE
+connection, so a useless Alice–Carol link would also hide them from Bob. A node's MAC is printed at start.
 ```bash
-./blemesh.sh --nick alice --block carol     # laptop 1
-./blemesh.sh --nick bob                     # laptop 2 (relay)
-./blemesh.sh --nick carol --block alice     # laptop 3
+./blemesh.sh --nick alice --block carol --block <CAROL_MAC>   # laptop 1
+./blemesh.sh --nick bob                                       # laptop 2 (relay)
+./blemesh.sh --nick carol --block alice --block <ALICE_MAC>   # laptop 3
 ```
 Alice sees `carol joined · 2 hops away`; Bob prints `↪ relayed MSG … alice → carol · only ciphertext seen`.
 

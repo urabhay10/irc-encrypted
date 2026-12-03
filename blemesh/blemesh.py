@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import os
 import random
+import re
 import warnings
 import socket
 import struct
@@ -117,7 +118,8 @@ class BleRadio:
     SEG_HDR = struct.Struct("!HBB")
     MTU_HELLO = 0xFFFF               # stream id of the "my MTU is …" segment centrals send
 
-    def __init__(self):
+    def __init__(self, block_macs=()):
+        self.block_macs = {m.upper() for m in block_macs}   # never link with these radios
         self.clients = {}            # address -> (BleakClient, write segment size)
         self.connecting = set()
         self.retry_at = {}
@@ -172,6 +174,8 @@ class BleRadio:
                 found = await BleakScanner.discover(timeout=4.0, service_uuids=[SERVICE_UUID])
                 for d in found:
                     a = d.address.upper()
+                    if a in self.block_macs:
+                        continue
                     if self.my_addr != "?" and a > self.my_addr:
                         continue                       # higher address: it will dial us
                     if (a not in self.clients and a not in self.connecting
@@ -471,11 +475,14 @@ def main():
     ap.add_argument("--nick", required=True)
     ap.add_argument("--sim", type=int, help="simulated radio: this node's UDP port")
     ap.add_argument("--link", type=int, action="append", default=[], help="simulated: port of a peer in range")
-    ap.add_argument("--block", action="append", default=[], help="ignore packets transmitted directly by this nick")
+    ap.add_argument("--block", action="append", default=[],
+                    help="nick: ignore packets transmitted directly by it; MAC: never open a BLE link to it")
     a = ap.parse_args()
-    radio = SimRadio(a.sim, a.link) if a.sim else BleRadio()
+    macs = [b for b in a.block if re.fullmatch(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", b)]
+    nicks = [b for b in a.block if b not in macs]
+    radio = SimRadio(a.sim, a.link) if a.sim else BleRadio(macs)
     try:
-        asyncio.run(Node(a.nick, radio, a.block).run())
+        asyncio.run(Node(a.nick, radio, nicks).run())
     except KeyboardInterrupt:
         pass
     print("\n  bye.")
