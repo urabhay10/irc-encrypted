@@ -25,6 +25,8 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <chrono>
+#include <deque>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -44,6 +46,13 @@ const char *R = "\033[0m", *B = "\033[1m", *DIM = "\033[2m", *RED = "\033[31m",
            *GRN = "\033[32m", *YEL = "\033[33m", *BLU = "\033[34m", *MAG = "\033[35m", *CYN = "\033[36m";
 }
 
+using Clock = std::chrono::steady_clock;
+static double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+static std::string fmt(double v, const char *u) { char b[32]; std::snprintf(b, sizeof b, v < 10 ? "%.2f %s" : "%.1f %s", v, u); return b; }
+static std::string stat(const std::string &s) { return std::string("\033[2m  ⏱ ") + s + "\033[0m\n"; }
+static std::mutex g_ack_mtx;
+static std::deque<Clock::time_point> g_pending;
+
 static std::mutex g_out;
 static std::atomic<bool> g_running{true};
 
@@ -53,7 +62,9 @@ static void say(const std::string &s) {
 }
 
 // ── line-based socket I/O ────────────────────────────────────────────────────
+static std::mutex g_send_mtx;
 static bool send_line(int fd, const std::string &s) {
+    std::lock_guard<std::mutex> lk(g_send_mtx);
     std::string d = s + "\n";
     size_t off = 0;
     while (off < d.size()) {
@@ -189,10 +200,20 @@ int main(int argc, char **argv) {
     // ── ML-KEM handshake: host = Bob (keypair), joiner = Alice (encaps) ─────
     std::string peer, line, ek_hex, ct_hex;
     mlkem::SecureBuffer<32> key;
+    {   // silent warm-up so timings show steady-state speed, not one-time init
+        auto w = mlkem::MLKEM768::generate();
+        auto [wk, wct] = crypto::encapsulate(w.pk);
+        (void)crypto::decapsulate(wct, w.sk);
+        (void)crypto::msg_decrypt(crypto::msg_encrypt("w", wk), wk);
+    }
+    auto t_hs = Clock::now();
     try {
         if (mode == "host") {
             say(std::string(col::CYN) + "  Generating fresh ML-KEM-768 keypair for this session...\n" + col::R);
+            auto t0 = Clock::now();
             auto kp = mlkem::MLKEM768::generate();
+            say(stat("KeyGen " + fmt(ms_since(t0), "ms") + " · ek " + std::to_string(mlkem::PublicKey::SIZE)
+                + " B public · dk " + std::to_string(mlkem::PrivateKey::SIZE) + " B never leaves this laptop"));
             ek_hex = crypto::pk_to_hex(kp.pk);
             send_line(fd, "HELLO " + nick + " " + ek_hex);
             say(std::string(col::DIM) + "  → sent public key ek (" + std::to_string(mlkem::PublicKey::SIZE) +
@@ -203,7 +224,10 @@ int main(int argc, char **argv) {
             say(std::string(col::DIM) + "  ← got ciphertext c (" + std::to_string(mlkem::Ciphertext::SIZE) +
                 " B): " + ct_hex.substr(0, 32) + "...\n" + col::R);
             say(std::string(col::CYN) + "  Decapsulating...\n" + col::R);
+            auto t1 = Clock::now();
             key = crypto::decapsulate(ct_hex, kp.sk);
+            say(stat("Decaps+HKDF " + fmt(ms_since(t1), "ms") + " · handshake " + fmt(ms_since(t_hs), "ms")
+                + " incl. " + std::string(tcp ? "TCP" : "Bluetooth") + " transfer of " + std::to_string((ek_hex.size() + ct_hex.size()) / 2) + " B"));
         } else {
             if (!recv_line(fd, line)) { std::cerr << "peer left\n"; return 1; }
             std::istringstream is(line); std::string cmd; is >> cmd >> peer >> ek_hex;
@@ -211,7 +235,9 @@ int main(int argc, char **argv) {
             say(std::string(col::DIM) + "  ← got public key ek (" + std::to_string(mlkem::PublicKey::SIZE) +
                 " B): " + ek_hex.substr(0, 32) + "...\n" + col::R);
             say(std::string(col::CYN) + "  Encapsulating a fresh shared secret...\n" + col::R);
+            auto t1 = Clock::now();
             auto [k, ct] = crypto::encapsulate(crypto::pk_from_hex(ek_hex));
+            say(stat("Encaps+HKDF " + fmt(ms_since(t1), "ms") + " · new 32-byte secret, only c is sent"));
             key = std::move(k);
             ct_hex = ct;
             send_line(fd, "KEM " + nick + " " + ct_hex);
@@ -244,9 +270,21 @@ int main(int argc, char **argv) {
         while (g_running && recv_line(fd, l)) {
             std::istringstream is(l); std::string cmd, payload; is >> cmd >> payload;
             if (cmd == "BYE") break;
+            if (cmd == "ACK") {
+                double rtt = -1;
+                { std::lock_guard<std::mutex> lk(g_ack_mtx); if (!g_pending.empty()) { rtt = ms_since(g_pending.front()); g_pending.pop_front(); } }
+                if (rtt >= 0) say(std::string("\r\033[2K") + stat("✓ delivered & decrypted by " + peer + " · round trip " + fmt(rtt, "ms")) + col::DIM + "  you> " + col::R);
+                continue;
+            }
             if (cmd != "MSG") continue;
             std::string plain;
-            try { plain = crypto::msg_decrypt(payload, key); }
+            auto t0 = Clock::now();
+            try {
+                plain = crypto::msg_decrypt(payload, key);
+                send_line(fd, "ACK");
+                plain += std::string(col::DIM) + "   (AES-GCM verify+decrypt " + fmt(ms_since(t0) * 1000, "µs") + ", "
+                       + std::to_string(payload.size() / 2) + " B received)" + col::R;
+            }
             catch (const std::exception &e) { plain = std::string("[rejected: ") + e.what() + "]"; }
             say(std::string("\r\033[2K") + col::MAG + "  [" + peer + "] over the air: " + payload.substr(0, 40) + "...\n" + col::R +
                 col::CYN + col::B + "  [" + peer + "] " + col::R + plain + "\n" + col::DIM + "  you> " + col::R);
@@ -262,10 +300,15 @@ int main(int argc, char **argv) {
     while (g_running && std::getline(std::cin, in)) {
         if (in == "/quit") break;
         if (in.empty()) { say(std::string(col::DIM) + "  you> " + col::R); continue; }
+        auto t0 = Clock::now();
         std::string ct = crypto::msg_encrypt(in, key);
+        double enc_us = ms_since(t0) * 1000;
+        { std::lock_guard<std::mutex> lk(g_ack_mtx); g_pending.push_back(Clock::now()); }
         if (!send_line(fd, "MSG " + ct)) break;
         say(std::string("\033[1A\033[2K") + col::MAG + "  [you] over the air: " + ct.substr(0, 40) + "...\n" + col::R +
-            col::GRN + col::B + "  [you] " + col::R + in + "\n" + col::DIM + "  you> " + col::R);
+            col::GRN + col::B + "  [you] " + col::R + in + col::DIM + "   (AES-GCM encrypt " + fmt(enc_us, "µs") + ", "
+            + std::to_string(ct.size() / 2) + " B = 12 nonce + 16 tag + " + std::to_string(in.size()) + " text)\n" + col::R
+            + col::DIM + "  you> " + col::R);
     }
     g_running = false;
     send_line(fd, "BYE");

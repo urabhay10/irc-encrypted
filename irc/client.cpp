@@ -34,6 +34,23 @@
 static constexpr int DEFAULT_PORT = 6667;
 static constexpr int RECV_BUF     = 8192;
 
+// ── live stats (timings shown in the chat) ───────────────────────────────────
+#include <chrono>
+#include <deque>
+#include <cstdio>
+using Clock = std::chrono::steady_clock;
+static double ms_since(Clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+}
+static std::string fmt(double v, const char* unit) {
+    char b[32]; std::snprintf(b, sizeof b, v < 10 ? "%.2f %s" : "%.1f %s", v, unit); return b;
+}
+static std::string stat_line(const std::string& s) { return "\033[2m  ⏱ " + s + "\033[0m\n"; }
+static Clock::time_point        g_chat_t0;          // /chat issued
+static std::mutex               g_ack_mtx;
+static std::deque<Clock::time_point> g_pending;     // send times awaiting delivery ack
+static const std::string        ACK_TAG = "\x06" "ack"; // encrypted delivery receipt
+
 // =============================================================================
 //  Terminal helpers
 // =============================================================================
@@ -91,7 +108,9 @@ static int                      g_server_fd   = -1;
 static std::mutex               g_session_mtx;
 static std::unique_ptr<mlkem::SecureBuffer<32>> g_session_key;
 
+static std::mutex g_send_mtx;   // recv thread (KEM, delivery receipts) and main thread both send
 static bool send_line(int fd, const std::string& msg) {
+    std::lock_guard<std::mutex> lk(g_send_mtx);
     std::string line = msg + "\n";
     ssize_t sent = ::send(fd, line.c_str(), line.size(), MSG_NOSIGNAL);
     return sent == (ssize_t)line.size();
@@ -185,9 +204,14 @@ static void recv_loop(int fd) {
                     + color::RESET);
                 try {
                     auto pk = crypto::pk_from_hex(ek_hex);
+                    auto t0 = Clock::now();
                     auto [sk, ct_hex] = crypto::encapsulate(pk);
+                    double enc_ms = ms_since(t0);
                     set_session(std::move(sk), peer);
                     send_line(fd, "KEM " + peer + " " + ct_hex);
+                    print(stat_line("↓ " + peer + "'s public key ek " + std::to_string(ek_hex.size() / 2)
+                        + " B · Encaps+HKDF " + fmt(enc_ms, "ms") + " · ↑ ciphertext c "
+                        + std::to_string(ct_hex.size() / 2) + " B"));
                     print(std::string(color::GREEN) + color::BOLD
                         + "  ✓ KEM sent. Waiting for " + peer + " to acknowledge...\n"
                         + color::RESET);
@@ -205,9 +229,14 @@ static void recv_loop(int fd) {
                 try {
                     if (!g_keypair_ptr)
                         throw std::runtime_error("keypair not loaded");
+                    auto t0 = Clock::now();
                     auto sk = crypto::decapsulate(ct_hex, g_keypair_ptr->sk);
+                    double dec_ms = ms_since(t0);
                     set_session(std::move(sk), from);
                     send_line(fd, "KEM_ACK " + from);
+                    print(stat_line("↓ ciphertext c " + std::to_string(ct_hex.size() / 2)
+                        + " B · Decaps+HKDF " + fmt(dec_ms, "ms") + " · same 32-byte key as " + from
+                        + ", key itself never sent"));
                     print(std::string(color::GREEN) + color::BOLD
                         + "\n  ╔════════════════════════════════════════╗\n"
                         + "  ║  Session established with " + from + "\n"
@@ -223,6 +252,8 @@ static void recv_loop(int fd) {
             // ── KEM_ACK <from> — peer confirmed session (Alice's side) ────────
             } else if (cmd == "KEM_ACK") {
                 std::string from; iss >> from;
+                print(stat_line("PQ handshake with " + from + " complete in " + fmt(ms_since(g_chat_t0), "ms")
+                    + " end-to-end (2 hops via server)"));
                 print(std::string(color::GREEN) + color::BOLD
                     + "\n  ╔════════════════════════════════════════╗\n"
                     + "  ║  Session established with " + from + "\n"
@@ -241,8 +272,22 @@ static void recv_loop(int fd) {
                     std::lock_guard<std::mutex> lk(g_session_mtx);
                     if (g_session_key) {
                         try {
+                            auto t0 = Clock::now();
                             plain = crypto::msg_decrypt(payload, *g_session_key);
+                            double us = ms_since(t0) * 1000;
                             ok = true;
+                            if (plain == ACK_TAG) {          // delivery receipt for our message
+                                double rtt = -1;
+                                {
+                                    std::lock_guard<std::mutex> ak(g_ack_mtx);
+                                    if (!g_pending.empty()) { rtt = ms_since(g_pending.front()); g_pending.pop_front(); }
+                                }
+                                if (rtt >= 0) { print(stat_line("✓ delivered & decrypted by " + from + " · round trip " + fmt(rtt, "ms"))); reprint_prompt(); }
+                                continue;
+                            }
+                            send_line(fd, "MSG " + from + " " + crypto::msg_encrypt(ACK_TAG, *g_session_key));
+                            plain += "\033[2m   (AES-GCM verify+decrypt " + fmt(us, "µs") + ", "
+                                   + std::to_string(payload.size() / 2) + " B received)\033[0m";
                         } catch (const std::exception& e) {
                             plain = std::string("[decryption failed: ") + e.what() + "]";
                         }
@@ -384,7 +429,11 @@ int main(int argc, char* argv[]) {
             }
         } else {
             std::cout << color::CYAN << "  Generating ML-KEM-768 keypair...\n" << color::RESET;
+            auto t0 = Clock::now();
             keypair = mlkem::MLKEM768::generate();
+            std::cout << stat_line("ML-KEM-768 KeyGen " + fmt(ms_since(t0), "ms")
+                + " · public ek " + std::to_string(mlkem::PublicKey::SIZE) + " B · secret dk "
+                + std::to_string(mlkem::PrivateKey::SIZE) + " B (stays on this laptop)");
             try { crypto::save_keypair(g_username, keypair); }
             catch (const std::exception& e) {
                 std::cerr << "  [!] " << e.what() << "\n"; return 1;
@@ -396,6 +445,8 @@ int main(int argc, char* argv[]) {
         std::cout << color::CYAN << "  Registering account...\n" << color::RESET;
         std::string ek_hex = crypto::pk_to_hex(keypair.pk);
         send_line(fd, "REGISTER " + g_username + " " + password + " " + ek_hex);
+        std::cout << stat_line("↑ published public key ek (" + std::to_string(ek_hex.size() / 2)
+            + " B) to the server's directory");
 
         std::string resp = await_line(fd);
         if (resp != "REGISTER_OK") {
@@ -457,6 +508,14 @@ int main(int argc, char* argv[]) {
               << "  ─────────────────────────────────────────────────────\n\n"
               << color::RESET;
 
+    // Warm-up (silent): first OpenSSL / ML-KEM calls pay one-time init costs,
+    // so the live timings shown during the chat reflect steady-state speed.
+    try {
+        auto [wk, wct] = crypto::encapsulate(keypair.pk);
+        (void)crypto::decapsulate(wct, keypair.sk);
+        (void)crypto::msg_decrypt(crypto::msg_encrypt("warmup", wk), wk);
+    } catch (...) {}
+
     // ── Start receive thread ──────────────────────────────────────────────────
     std::thread receiver(recv_loop, fd);
 
@@ -504,6 +563,7 @@ int main(int argc, char* argv[]) {
             }
             print(std::string(color::CYAN) + "  Requesting " + target
                 + "'s public key from server...\n" + color::RESET);
+            g_chat_t0 = Clock::now();
             send_line(fd, "CHAT " + target);
             continue;
         }
@@ -518,6 +578,7 @@ int main(int argc, char* argv[]) {
 
         std::string payload;
         std::string peer_copy;
+        double enc_us = 0;
         {
             std::lock_guard<std::mutex> lk(g_session_mtx);
             if (!g_session_key) {
@@ -527,7 +588,9 @@ int main(int argc, char* argv[]) {
             }
             peer_copy = g_chat_peer;
             try {
+                auto t0 = Clock::now();
                 payload = crypto::msg_encrypt(input, *g_session_key);
+                enc_us = ms_since(t0) * 1000;
             } catch (const std::exception& e) {
                 print(std::string(color::RED) + "  [!] Encryption failed: "
                     + e.what() + color::RESET + "\n");
@@ -544,9 +607,15 @@ int main(int argc, char* argv[]) {
                 << color::MAGENTA << payload.substr(0, 40) << "..." << color::RESET << "\n"
                 << color::CYAN << color::BOLD << "  [you]" << color::RESET
                 << color::GREEN << " decrypted : " << color::RESET
-                << color::WHITE << color::BOLD << input << color::RESET << "\n";
+                << color::WHITE << color::BOLD << input << color::RESET
+                << "\033[2m   (AES-GCM encrypt " << fmt(enc_us, "µs") << ", " << payload.size() / 2
+                << " B = 12 nonce + 16 tag + " << input.size() << " text)\033[0m\n";
         }
 
+        {
+            std::lock_guard<std::mutex> ak(g_ack_mtx);
+            g_pending.push_back(Clock::now());
+        }
         send_line(fd, "MSG " + peer_copy + " " + payload);
     }
 
