@@ -23,12 +23,16 @@ Usage:
 import argparse
 import asyncio
 import os
+import random
+import warnings
 import socket
 import struct
 import sys
 import time
 
 import pqc
+
+warnings.filterwarnings("ignore", message="Using default MTU")
 
 SERVICE_UUID = "7d1e0000-6b8a-4c51-9a3d-2f5e6c7b8a90"
 CHAR_UUID = "7d1e0001-6b8a-4c51-9a3d-2f5e6c7b8a90"
@@ -107,6 +111,8 @@ class BleRadio:
     def __init__(self):
         self.clients = {}            # address -> BleakClient
         self.connecting = set()
+        self.retry_at = {}           # address -> earliest next connect attempt
+        self.hinted = set()
 
     async def start(self, on_rx):
         from bless import BlessServer, GATTCharacteristicProperties as P, GATTAttributePermissions as A
@@ -126,7 +132,8 @@ class BleRadio:
             try:
                 found = await BleakScanner.discover(timeout=4.0, service_uuids=[SERVICE_UUID])
                 for d in found:
-                    if d.address not in self.clients and d.address not in self.connecting:
+                    if (d.address not in self.clients and d.address not in self.connecting
+                            and time.time() >= self.retry_at.get(d.address, 0)):
                         asyncio.create_task(self._connect(d))
             except Exception as e:
                 out(f"{DIM}  (scan error: {e}){R}")
@@ -136,16 +143,27 @@ class BleRadio:
         from bleak import BleakClient
         self.connecting.add(dev.address)
         try:
+            await asyncio.sleep(random.uniform(0, 3))       # avoid both sides dialling at once
+            if dev.address in self.clients:
+                return
             c = BleakClient(dev, disconnected_callback=lambda _c: self._gone(dev.address))
             await c.connect(timeout=15.0)
             self.clients[dev.address] = c
             out(f"{CYN}  ⇄ BLE link up: {dev.address} ({dev.name or '?'}) · MTU {c.mtu_size}{R}")
         except Exception as e:
-            out(f"{DIM}  (connect {dev.address} failed: {e}){R}")
+            self.retry_at[dev.address] = time.time() + random.uniform(8, 15)
+            msg = str(e) or type(e).__name__
+            out(f"{DIM}  (connect {dev.address} failed: {msg}; retrying in ~10 s){R}")
+            if ("key-missing" in msg or "Authentication" in msg or "discover services" in msg) \
+                    and dev.address not in self.hinted:
+                self.hinted.add(dev.address)
+                out(f"{YEL}  hint: old Bluetooth pairing with {dev.address}? run on BOTH laptops: "
+                    f"bluetoothctl remove <other laptop's MAC>, then restart blemesh{R}")
         finally:
             self.connecting.discard(dev.address)
 
     def _gone(self, addr):
+        self.retry_at[addr] = time.time() + random.uniform(3, 6)
         if self.clients.pop(addr, None) is not None:
             out(f"{YEL}  ⇄ BLE link down: {addr}{R}")
 
