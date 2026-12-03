@@ -33,6 +33,8 @@ import time
 import pqc
 
 warnings.filterwarnings("ignore", message="Using default MTU")
+import logging
+logging.getLogger("dbus_fast").setLevel(logging.CRITICAL)   # bleak/bless D-Bus noise (harmless KeyError)
 
 SERVICE_UUID = "7d1e0000-6b8a-4c51-9a3d-2f5e6c7b8a90"
 CHAR_UUID = "7d1e0001-6b8a-4c51-9a3d-2f5e6c7b8a90"
@@ -106,25 +108,62 @@ class SimRadio:
 
 
 class BleRadio:
-    """BLE: GATT server (bless) to receive, scanning central (bleak) to send."""
+    """BLE link layer, one connection per pair of nodes (as bitchat does):
+      * the node with the LOWER Bluetooth address connects (central) to the other;
+      * central → peripheral: GATT writes;  peripheral → central: GATT notifications.
+    Each mesh packet is cut into segments that fit the ATT MTU
+    ([stream id(2) | seg idx(1) | seg count(1)] + data) and reassembled on receipt."""
+
+    SEG_HDR = struct.Struct("!HBB")
+    MTU_HELLO = 0xFFFF               # stream id of the "my MTU is …" segment centrals send
 
     def __init__(self):
-        self.clients = {}            # address -> BleakClient
+        self.clients = {}            # address -> (BleakClient, write segment size)
         self.connecting = set()
-        self.retry_at = {}           # address -> earliest next connect attempt
+        self.retry_at = {}
         self.hinted = set()
+        self.streams = {}
+        self.err_shown = set()
+        self.notify_seg = 16         # until a central tells us its MTU
+        self.my_addr = "?"
 
     async def start(self, on_rx):
         from bless import BlessServer, GATTCharacteristicProperties as P, GATTAttributePermissions as A
 
+        self.on_rx = on_rx
         self.server = BlessServer(name=socket.gethostname())
-        self.server.write_request_func = lambda ch, value, **kw: on_rx(bytes(value))
+        self.server.write_request_func = lambda ch, value, **kw: self._segment_in(bytes(value))
+        self.server.read_request_func = lambda ch, **kw: bytearray(b"")
         await self.server.add_new_service(SERVICE_UUID)
         await self.server.add_new_characteristic(
-            SERVICE_UUID, CHAR_UUID, P.write | P.write_without_response, None, A.writeable)
+            SERVICE_UUID, CHAR_UUID, P.write | P.write_without_response | P.notify | P.read,
+            bytearray(b""), A.writeable | A.readable)
         await self.server.start()
+        try:
+            iface = self.server.adapter.get_interface("org.bluez.Adapter1")
+            self.my_addr = (await iface.get_address()).upper()
+        except Exception as e:
+            out(f"{RED}  could not read own Bluetooth address ({e}); will dial every peer{R}")
         asyncio.create_task(self._scan_loop())
-        return f"BLE: advertising service {SERVICE_UUID[:8]}…, scanning for peers"
+        return (f"BLE {self.my_addr}: advertising service {SERVICE_UUID[:8]}…, scanning (LE only); "
+                f"lower address dials, higher waits")
+
+    def _segment_in(self, seg):
+        if len(seg) < self.SEG_HDR.size:
+            return
+        sid, idx, cnt = self.SEG_HDR.unpack(seg[:self.SEG_HDR.size])
+        if sid == self.MTU_HELLO:                    # a central told us its MTU
+            mtu = struct.unpack("!H", seg[self.SEG_HDR.size:self.SEG_HDR.size + 2])[0]
+            self.notify_seg = max(16, min(mtu - 3 - self.SEG_HDR.size, 240))
+            return
+        now = time.time()
+        for k in [k for k, v in self.streams.items() if now - v["t"] > 15]:
+            del self.streams[k]
+        st = self.streams.setdefault(sid, {"t": now, "parts": {}})
+        st["parts"][idx] = seg[self.SEG_HDR.size:]
+        if len(st["parts"]) == cnt:
+            del self.streams[sid]
+            self.on_rx(b"".join(st["parts"][i] for i in range(cnt)))
 
     async def _scan_loop(self):
         from bleak import BleakScanner
@@ -132,8 +171,11 @@ class BleRadio:
             try:
                 found = await BleakScanner.discover(timeout=4.0, service_uuids=[SERVICE_UUID])
                 for d in found:
-                    if (d.address not in self.clients and d.address not in self.connecting
-                            and time.time() >= self.retry_at.get(d.address, 0)):
+                    a = d.address.upper()
+                    if self.my_addr != "?" and a > self.my_addr:
+                        continue                       # higher address: it will dial us
+                    if (a not in self.clients and a not in self.connecting
+                            and time.time() >= self.retry_at.get(a, 0)):
                         asyncio.create_task(self._connect(d))
             except Exception as e:
                 out(f"{DIM}  (scan error: {e}){R}")
@@ -141,41 +183,74 @@ class BleRadio:
 
     async def _connect(self, dev):
         from bleak import BleakClient
-        self.connecting.add(dev.address)
+        addr = dev.address.upper()
+        self.connecting.add(addr)
         try:
-            await asyncio.sleep(random.uniform(0, 3))       # avoid both sides dialling at once
-            if dev.address in self.clients:
-                return
-            c = BleakClient(dev, disconnected_callback=lambda _c: self._gone(dev.address))
-            await c.connect(timeout=15.0)
-            self.clients[dev.address] = c
-            out(f"{CYN}  ⇄ BLE link up: {dev.address} ({dev.name or '?'}) · MTU {c.mtu_size}{R}")
+            await asyncio.sleep(random.uniform(0, 1.5))
+            c = BleakClient(dev, disconnected_callback=lambda _c: self._gone(addr, "remote/radio disconnect"))
+            await c.connect(timeout=20.0)
+            try:
+                await c._backend._acquire_mtu()             # real negotiated MTU (BlueZ AcquireWrite)
+            except Exception:
+                pass
+            mtu = getattr(c._backend, "_mtu_size", None) or 23
+            seg = max(mtu - 3 - self.SEG_HDR.size, 16)
+            await c.start_notify(CHAR_UUID, lambda _ch, data: self._segment_in(bytes(data)))
+            await c.write_gatt_char(CHAR_UUID, self.SEG_HDR.pack(self.MTU_HELLO, 0, 1) + struct.pack("!H", mtu),
+                                    response=True)
+            self.clients[addr] = (c, seg)
+            out(f"{CYN}  ⇄ BLE link up: {addr} ({dev.name or '?'}) · ATT MTU {mtu} · two-way (write + notify){R}")
         except Exception as e:
-            self.retry_at[dev.address] = time.time() + random.uniform(8, 15)
+            self.retry_at[addr] = time.time() + random.uniform(8, 15)
             msg = str(e) or type(e).__name__
-            out(f"{DIM}  (connect {dev.address} failed: {msg}; retrying in ~10 s){R}")
-            if ("key-missing" in msg or "Authentication" in msg or "discover services" in msg) \
-                    and dev.address not in self.hinted:
-                self.hinted.add(dev.address)
-                out(f"{YEL}  hint: old Bluetooth pairing with {dev.address}? run on BOTH laptops: "
-                    f"bluetoothctl remove <other laptop's MAC>, then restart blemesh{R}")
+            out(f"{DIM}  (connect {addr} failed: {msg}; retrying in ~10 s){R}")
+            if ("br-connection" in msg or "key-missing" in msg or "Authentication" in msg) and addr not in self.hinted:
+                self.hinted.add(addr)
+                out(f"{YEL}  hint: BlueZ is trying classic Bluetooth to {addr}. On ALL laptops: "
+                    f"bluetoothctl discoverable off; bluetoothctl remove <other MACs>; close Bluetooth settings{R}")
+            try:
+                await c.disconnect()
+            except Exception:
+                pass
         finally:
-            self.connecting.discard(dev.address)
+            self.connecting.discard(addr)
 
-    def _gone(self, addr):
+    def _gone(self, addr, why):
         self.retry_at[addr] = time.time() + random.uniform(3, 6)
         if self.clients.pop(addr, None) is not None:
-            out(f"{YEL}  ⇄ BLE link down: {addr}{R}")
+            out(f"{YEL}  ⇄ BLE link down: {addr} ({why}){R}")
 
     def peers(self):
-        return len(self.clients)
+        return f"{len(self.clients)} dialled"
+
+    async def _write_all(self, addr, c, seg, data):
+        sid = random.randrange(0, 0xFFFF)
+        chunks = [data[i:i + seg] for i in range(0, len(data), seg)]
+        try:
+            for i, ch in enumerate(chunks):
+                await c.write_gatt_char(CHAR_UUID, self.SEG_HDR.pack(sid, i, len(chunks)) + ch, response=True)
+        except Exception as e:
+            key = (addr, type(e).__name__)
+            if key not in self.err_shown:
+                self.err_shown.add(key)
+                out(f"{DIM}  (write to {addr} failed: {type(e).__name__}: {e}){R}")
+            if not c.is_connected:
+                self._gone(addr, "write failed")
+
+    async def _notify_all(self, data):
+        # peripheral → every subscribed central (fine for a flooding mesh)
+        seg = self.notify_seg
+        sid = random.randrange(0, 0xFFFF)
+        chunks = [data[i:i + seg] for i in range(0, len(data), seg)]
+        ch_obj = self.server.get_characteristic(CHAR_UUID)
+        for i, ch in enumerate(chunks):
+            ch_obj.value = bytearray(self.SEG_HDR.pack(sid, i, len(chunks)) + ch)
+            self.server.update_value(SERVICE_UUID, CHAR_UUID)
+            await asyncio.sleep(0.004)
 
     async def send(self, data):
-        for addr, c in list(self.clients.items()):
-            try:
-                await c.write_gatt_char(CHAR_UUID, data, response=True)
-            except Exception:
-                self._gone(addr)
+        await asyncio.gather(self._notify_all(data),
+                             *(self._write_all(a, c, seg, data) for a, (c, seg) in list(self.clients.items())))
 
 
 # ── mesh node ────────────────────────────────────────────────────────────────
