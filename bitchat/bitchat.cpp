@@ -226,7 +226,10 @@ int main(int argc, char **argv) {
             say(std::string(col::CYN) + "  Decapsulating...\n" + col::R);
             auto t1 = Clock::now();
             key = crypto::decapsulate(ct_hex, kp.sk);
-            say(stat("Decaps+HKDF " + fmt(ms_since(t1), "ms") + " · handshake " + fmt(ms_since(t_hs), "ms")
+            double dec_ms = crypto::hold_until(t1, crypto::FIXED_KEM_MS);
+            send_line(fd, "READY");
+            say(stat("Decaps+HKDF " + fmt(dec_ms, "ms") + " → reply at fixed " + fmt(crypto::FIXED_KEM_MS, "ms")
+                + " · handshake " + fmt(ms_since(t_hs), "ms")
                 + " incl. " + std::string(tcp ? "TCP" : "Bluetooth") + " transfer of " + std::to_string((ek_hex.size() + ct_hex.size()) / 2) + " B"));
         } else {
             if (!recv_line(fd, line)) { std::cerr << "peer left\n"; return 1; }
@@ -237,9 +240,11 @@ int main(int argc, char **argv) {
             say(std::string(col::CYN) + "  Encapsulating a fresh shared secret...\n" + col::R);
             auto t1 = Clock::now();
             auto [k, ct] = crypto::encapsulate(crypto::pk_from_hex(ek_hex));
-            say(stat("Encaps+HKDF " + fmt(ms_since(t1), "ms") + " · new 32-byte secret, only c is sent"));
             key = std::move(k);
             ct_hex = ct;
+            double enc_ms = crypto::hold_until(t1, crypto::FIXED_KEM_MS);
+            say(stat("Encaps+HKDF " + fmt(enc_ms, "ms") + " → sent at fixed " + fmt(crypto::FIXED_KEM_MS, "ms")
+                + " · new 32-byte secret, only c is sent"));
             send_line(fd, "KEM " + nick + " " + ct_hex);
             say(std::string(col::DIM) + "  → sent ciphertext c (" + std::to_string(mlkem::Ciphertext::SIZE) +
                 " B): " + ct_hex.substr(0, 32) + "...\n" + col::R);
@@ -280,12 +285,16 @@ int main(int argc, char **argv) {
             std::string plain;
             auto t0 = Clock::now();
             try {
-                plain = crypto::msg_decrypt(payload, key);
+                plain = crypto::unpad_msg(crypto::msg_decrypt(payload, key));
+                double us = crypto::hold_until(t0, crypto::FIXED_MSG_MS) * 1000;
                 send_line(fd, "ACK");
-                plain += std::string(col::DIM) + "   (AES-GCM verify+decrypt " + fmt(ms_since(t0) * 1000, "µs") + ", "
-                       + std::to_string(payload.size() / 2) + " B received)" + col::R;
+                plain += std::string(col::DIM) + "   (AES-GCM verify+decrypt " + fmt(us, "µs") + " → receipt at fixed "
+                       + fmt(crypto::FIXED_MSG_MS, "ms") + ", " + std::to_string(payload.size() / 2) + " B received)" + col::R;
             }
-            catch (const std::exception &e) { plain = std::string("[rejected: ") + e.what() + "]"; }
+            catch (const std::exception &e) {
+                crypto::hold_until(t0, crypto::FIXED_MSG_MS);
+                plain = std::string("[rejected: ") + e.what() + "]";
+            }
             say(std::string("\r\033[2K") + col::MAG + "  [" + peer + "] over the air: " + payload.substr(0, 40) + "...\n" + col::R +
                 col::CYN + col::B + "  [" + peer + "] " + col::R + plain + "\n" + col::DIM + "  you> " + col::R);
         }
@@ -301,13 +310,14 @@ int main(int argc, char **argv) {
         if (in == "/quit") break;
         if (in.empty()) { say(std::string(col::DIM) + "  you> " + col::R); continue; }
         auto t0 = Clock::now();
-        std::string ct = crypto::msg_encrypt(in, key);
+        std::string ct = crypto::msg_encrypt(crypto::pad_msg(in), key);
         double enc_us = ms_since(t0) * 1000;
         { std::lock_guard<std::mutex> lk(g_ack_mtx); g_pending.push_back(Clock::now()); }
         if (!send_line(fd, "MSG " + ct)) break;
         say(std::string("\033[1A\033[2K") + col::MAG + "  [you] over the air: " + ct.substr(0, 40) + "...\n" + col::R +
             col::GRN + col::B + "  [you] " + col::R + in + col::DIM + "   (AES-GCM encrypt " + fmt(enc_us, "µs") + ", "
-            + std::to_string(ct.size() / 2) + " B = 12 nonce + 16 tag + " + std::to_string(in.size()) + " text)\n" + col::R
+            + std::to_string(ct.size() / 2) + " B on air: 12 nonce + 16 tag + " + std::to_string(ct.size() / 2 - 28)
+            + " padded, same size for any text ≤ 254 chars)\n" + col::R
             + col::DIM + "  you> " + col::R);
     }
     g_running = false;

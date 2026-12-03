@@ -26,6 +26,8 @@
 #include <stdexcept>
 #include <cstdint>
 #include <cstring>
+#include <chrono>
+#include <thread>
 
 namespace crypto {
 
@@ -201,6 +203,45 @@ msg_decrypt(const std::string& payload_hex, const mlkem::SecureBuffer<32>& sessi
     auto plain = mlkem::aes256gcm_decrypt(session_key,
         blob.data() + 28, blob.size() - 28, tag, nonce);
     return std::string(plain.begin(), plain.end());
+}
+
+// ── Traffic-analysis & timing hardening ──────────────────────────────────────
+//
+//  pad_msg   : every message becomes a multiple of PAD_BLOCK bytes before
+//              AES-GCM, so the wire size does not reveal the text length.
+//              Layout: len_hi | len_lo | text | zero padding.
+//  hold_until: release a reply at a FIXED time after the request arrived,
+//              whatever the crypto took (hides data-dependent processing time,
+//              e.g. ML-KEM decaps varying with the ciphertext). Returns the
+//              real work time in ms.
+
+inline constexpr size_t PAD_BLOCK         = 256;
+inline constexpr double FIXED_KEM_MS      = 5.0;   // handshake reply
+inline constexpr double FIXED_MSG_MS      = 2.0;   // message receipt
+
+inline std::string pad_msg(const std::string& m) {
+    if (m.size() > 0xFFFF) throw std::runtime_error("message too long");
+    size_t total = ((m.size() + 2 + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK;
+    std::string p;
+    p.reserve(total);
+    p.push_back(static_cast<char>(m.size() >> 8));
+    p.push_back(static_cast<char>(m.size() & 0xFF));
+    p += m;
+    p.resize(total, '\0');
+    return p;
+}
+
+inline std::string unpad_msg(const std::string& p) {
+    if (p.size() < 2) throw std::runtime_error("bad padding");
+    size_t len = (static_cast<uint8_t>(p[0]) << 8) | static_cast<uint8_t>(p[1]);
+    if (len + 2 > p.size()) throw std::runtime_error("bad padding");
+    return p.substr(2, len);
+}
+
+inline double hold_until(std::chrono::steady_clock::time_point t0, double fixed_ms) {
+    double work = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::this_thread::sleep_until(t0 + std::chrono::microseconds(static_cast<long>(fixed_ms * 1000)));
+    return work;
 }
 
 } // namespace crypto

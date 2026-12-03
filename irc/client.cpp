@@ -203,14 +203,14 @@ static void recv_loop(int fd) {
                     + "  Performing ML-KEM-768 encapsulation for " + peer + "...\n"
                     + color::RESET);
                 try {
-                    auto pk = crypto::pk_from_hex(ek_hex);
                     auto t0 = Clock::now();
+                    auto pk = crypto::pk_from_hex(ek_hex);
                     auto [sk, ct_hex] = crypto::encapsulate(pk);
-                    double enc_ms = ms_since(t0);
                     set_session(std::move(sk), peer);
+                    double enc_ms = crypto::hold_until(t0, crypto::FIXED_KEM_MS);
                     send_line(fd, "KEM " + peer + " " + ct_hex);
                     print(stat_line("↓ " + peer + "'s public key ek " + std::to_string(ek_hex.size() / 2)
-                        + " B · Encaps+HKDF " + fmt(enc_ms, "ms") + " · ↑ ciphertext c "
+                        + " B · Encaps+HKDF " + fmt(enc_ms, "ms") + " → sent at fixed " + fmt(crypto::FIXED_KEM_MS, "ms") + " · ↑ ciphertext c "
                         + std::to_string(ct_hex.size() / 2) + " B"));
                     print(std::string(color::GREEN) + color::BOLD
                         + "  ✓ KEM sent. Waiting for " + peer + " to acknowledge...\n"
@@ -231,11 +231,11 @@ static void recv_loop(int fd) {
                         throw std::runtime_error("keypair not loaded");
                     auto t0 = Clock::now();
                     auto sk = crypto::decapsulate(ct_hex, g_keypair_ptr->sk);
-                    double dec_ms = ms_since(t0);
                     set_session(std::move(sk), from);
+                    double dec_ms = crypto::hold_until(t0, crypto::FIXED_KEM_MS);
                     send_line(fd, "KEM_ACK " + from);
                     print(stat_line("↓ ciphertext c " + std::to_string(ct_hex.size() / 2)
-                        + " B · Decaps+HKDF " + fmt(dec_ms, "ms") + " · same 32-byte key as " + from
+                        + " B · Decaps+HKDF " + fmt(dec_ms, "ms") + " → reply at fixed " + fmt(crypto::FIXED_KEM_MS, "ms") + " · same 32-byte key as " + from
                         + ", key itself never sent"));
                     print(std::string(color::GREEN) + color::BOLD
                         + "\n  ╔════════════════════════════════════════╗\n"
@@ -273,8 +273,7 @@ static void recv_loop(int fd) {
                     if (g_session_key) {
                         try {
                             auto t0 = Clock::now();
-                            plain = crypto::msg_decrypt(payload, *g_session_key);
-                            double us = ms_since(t0) * 1000;
+                            plain = crypto::unpad_msg(crypto::msg_decrypt(payload, *g_session_key));
                             ok = true;
                             if (plain == ACK_TAG) {          // delivery receipt for our message
                                 double rtt = -1;
@@ -285,11 +284,14 @@ static void recv_loop(int fd) {
                                 if (rtt >= 0) { print(stat_line("✓ delivered & decrypted by " + from + " · round trip " + fmt(rtt, "ms"))); reprint_prompt(); }
                                 continue;
                             }
-                            send_line(fd, "MSG " + from + " " + crypto::msg_encrypt(ACK_TAG, *g_session_key));
-                            plain += "\033[2m   (AES-GCM verify+decrypt " + fmt(us, "µs") + ", "
-                                   + std::to_string(payload.size() / 2) + " B received)\033[0m";
+                            std::string receipt = crypto::msg_encrypt(crypto::pad_msg(ACK_TAG), *g_session_key);
+                            double us = crypto::hold_until(t0, crypto::FIXED_MSG_MS) * 1000;
+                            send_line(fd, "MSG " + from + " " + receipt);
+                            plain += "\033[2m   (AES-GCM verify+decrypt " + fmt(us, "µs") + " → receipt at fixed "
+                                   + fmt(crypto::FIXED_MSG_MS, "ms") + ", " + std::to_string(payload.size() / 2) + " B received)\033[0m";
                         } catch (const std::exception& e) {
                             plain = std::string("[decryption failed: ") + e.what() + "]";
+                            crypto::hold_until(Clock::now(), crypto::FIXED_MSG_MS);
                         }
                     }
                 }
@@ -589,7 +591,7 @@ int main(int argc, char* argv[]) {
             peer_copy = g_chat_peer;
             try {
                 auto t0 = Clock::now();
-                payload = crypto::msg_encrypt(input, *g_session_key);
+                payload = crypto::msg_encrypt(crypto::pad_msg(input), *g_session_key);
                 enc_us = ms_since(t0) * 1000;
             } catch (const std::exception& e) {
                 print(std::string(color::RED) + "  [!] Encryption failed: "
@@ -609,7 +611,7 @@ int main(int argc, char* argv[]) {
                 << color::GREEN << " decrypted : " << color::RESET
                 << color::WHITE << color::BOLD << input << color::RESET
                 << "\033[2m   (AES-GCM encrypt " << fmt(enc_us, "µs") << ", " << payload.size() / 2
-                << " B = 12 nonce + 16 tag + " << input.size() << " text)\033[0m\n";
+                << " B on wire: 12 nonce + 16 tag + " << payload.size() / 2 - 28 << " padded, same size for any text ≤ 254 chars)\033[0m\n";
         }
 
         {
