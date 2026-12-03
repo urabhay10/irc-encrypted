@@ -30,6 +30,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -157,6 +158,7 @@ static int tcp_listen() {
     say(std::string(col::CYN) + "  Waiting on TCP port " + std::to_string(TCP_PORT) + "...\n" + col::R);
     int c = accept(s, nullptr, nullptr);
     close(s);
+    if (c >= 0) setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);   // no Nagle batching
     return c;
 }
 
@@ -166,6 +168,8 @@ static int tcp_connect(const std::string &ip) {
     a.sin_family = AF_INET; a.sin_port = htons(TCP_PORT);
     inet_pton(AF_INET, ip.c_str(), &a.sin_addr);
     if (connect(s, (sockaddr *)&a, sizeof a) < 0) { perror("connect"); return -1; }
+    int one = 1;
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);   // no Nagle batching
     return s;
 }
 
@@ -275,10 +279,12 @@ int main(int argc, char **argv) {
         while (g_running && recv_line(fd, l)) {
             std::istringstream is(l); std::string cmd, payload; is >> cmd >> payload;
             if (cmd == "BYE") break;
-            if (cmd == "ACK") {
+            if (cmd == "ACK") {   // "ACK <peer reply ms>"
+                double peer_ms = payload.empty() ? 0 : std::stod(payload);
                 double rtt = -1;
                 { std::lock_guard<std::mutex> lk(g_ack_mtx); if (!g_pending.empty()) { rtt = ms_since(g_pending.front()); g_pending.pop_front(); } }
-                if (rtt >= 0) say(std::string("\r\033[2K") + stat("✓ delivered & decrypted by " + peer + " · round trip " + fmt(rtt, "ms")) + col::DIM + "  you> " + col::R);
+                if (rtt >= 0) say(std::string("\r\033[2K") + stat("✓ delivered & decrypted by " + peer + " · round trip " + fmt(rtt, "ms")
+                    + " = peer reply " + fmt(peer_ms, "ms") + " (fixed) + link " + fmt(rtt - peer_ms, "ms") + " (radio/network, carries no secret)") + col::DIM + "  you> " + col::R);
                 continue;
             }
             if (cmd != "MSG") continue;
@@ -287,7 +293,8 @@ int main(int argc, char **argv) {
             try {
                 plain = crypto::unpad_msg(crypto::msg_decrypt(payload, key));
                 double us = crypto::hold_until(t0, crypto::FIXED_MSG_MS) * 1000;
-                send_line(fd, "ACK");
+                char held[32]; std::snprintf(held, sizeof held, "ACK %.3f", ms_since(t0));
+                send_line(fd, held);
                 plain += std::string(col::DIM) + "   (AES-GCM verify+decrypt " + fmt(us, "µs") + " → receipt at fixed "
                        + fmt(crypto::FIXED_MSG_MS, "ms") + ", " + std::to_string(payload.size() / 2) + " B received)" + col::R;
             }
@@ -309,16 +316,18 @@ int main(int argc, char **argv) {
     while (g_running && std::getline(std::cin, in)) {
         if (in == "/quit") break;
         if (in.empty()) { say(std::string(col::DIM) + "  you> " + col::R); continue; }
-        auto t0 = Clock::now();
-        std::string ct = crypto::msg_encrypt(crypto::pad_msg(in), key);
-        double enc_us = ms_since(t0) * 1000;
-        { std::lock_guard<std::mutex> lk(g_ack_mtx); g_pending.push_back(Clock::now()); }
-        if (!send_line(fd, "MSG " + ct)) break;
-        say(std::string("\033[1A\033[2K") + col::MAG + "  [you] over the air: " + ct.substr(0, 40) + "...\n" + col::R +
-            col::GRN + col::B + "  [you] " + col::R + in + col::DIM + "   (AES-GCM encrypt " + fmt(enc_us, "µs") + ", "
-            + std::to_string(ct.size() / 2) + " B on air: 12 nonce + 16 tag + " + std::to_string(ct.size() / 2 - 28)
-            + " padded, same size for any text ≤ 254 chars)\n" + col::R
-            + col::DIM + "  you> " + col::R);
+        for (const std::string& part : crypto::split_msg(in)) {
+            auto t0 = Clock::now();
+            std::string ct = crypto::msg_encrypt(crypto::pad_msg(part), key);
+            double enc_us = ms_since(t0) * 1000;
+            { std::lock_guard<std::mutex> lk(g_ack_mtx); g_pending.push_back(Clock::now()); }
+            if (!send_line(fd, "MSG " + ct)) { g_running = false; break; }
+            say(std::string("\033[1A\033[2K") + col::MAG + "  [you] over the air: " + ct.substr(0, 40) + "...\n" + col::R +
+                col::GRN + col::B + "  [you] " + col::R + part + col::DIM + "   (AES-GCM encrypt " + fmt(enc_us, "µs") + ", "
+                + std::to_string(ct.size() / 2) + " B on air: 12 nonce + 16 tag + " + std::to_string(ct.size() / 2 - 28)
+                + " padded — every frame is this exact size)\n" + col::R
+                + col::DIM + "  you> " + col::R);
+        }
     }
     g_running = false;
     send_line(fd, "BYE");

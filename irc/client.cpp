@@ -275,18 +275,20 @@ static void recv_loop(int fd) {
                             auto t0 = Clock::now();
                             plain = crypto::unpad_msg(crypto::msg_decrypt(payload, *g_session_key));
                             ok = true;
-                            if (plain == ACK_TAG) {          // delivery receipt for our message
+                            if (plain.rfind(ACK_TAG, 0) == 0) {   // delivery receipt: "<tag> <peer reply ms>"
+                                double peer_ms = plain.size() > ACK_TAG.size() ? std::stod(plain.substr(ACK_TAG.size() + 1)) : 0;
                                 double rtt = -1;
                                 {
                                     std::lock_guard<std::mutex> ak(g_ack_mtx);
                                     if (!g_pending.empty()) { rtt = ms_since(g_pending.front()); g_pending.pop_front(); }
                                 }
-                                if (rtt >= 0) { print(stat_line("✓ delivered & decrypted by " + from + " · round trip " + fmt(rtt, "ms"))); reprint_prompt(); }
+                                if (rtt >= 0) { print(stat_line("✓ delivered & decrypted by " + from + " · round trip " + fmt(rtt, "ms")
+                    + " = peer reply " + fmt(peer_ms, "ms") + " (fixed) + link " + fmt(rtt - peer_ms, "ms") + " (radio/network, carries no secret)")); reprint_prompt(); }
                                 continue;
                             }
-                            std::string receipt = crypto::msg_encrypt(crypto::pad_msg(ACK_TAG), *g_session_key);
                             double us = crypto::hold_until(t0, crypto::FIXED_MSG_MS) * 1000;
-                            send_line(fd, "MSG " + from + " " + receipt);
+                            char held[32]; std::snprintf(held, sizeof held, " %.3f", ms_since(t0));
+                            send_line(fd, "MSG " + from + " " + crypto::msg_encrypt(crypto::pad_msg(ACK_TAG + held), *g_session_key));
                             plain += "\033[2m   (AES-GCM verify+decrypt " + fmt(us, "µs") + " → receipt at fixed "
                                    + fmt(crypto::FIXED_MSG_MS, "ms") + ", " + std::to_string(payload.size() / 2) + " B received)\033[0m";
                         } catch (const std::exception& e) {
@@ -578,47 +580,49 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        std::string payload;
-        std::string peer_copy;
-        double enc_us = 0;
-        {
-            std::lock_guard<std::mutex> lk(g_session_mtx);
-            if (!g_session_key) {
-                print(std::string(color::RED)
-                    + "  [!] Session key not ready yet.\n" + color::RESET);
-                continue;
+        for (const std::string& part : crypto::split_msg(input)) {
+            std::string payload;
+            std::string peer_copy;
+            double enc_us = 0;
+            {
+                std::lock_guard<std::mutex> lk(g_session_mtx);
+                if (!g_session_key) {
+                    print(std::string(color::RED)
+                        + "  [!] Session key not ready yet.\n" + color::RESET);
+                    continue;
+                }
+                peer_copy = g_chat_peer;
+                try {
+                    auto t0 = Clock::now();
+                    payload = crypto::msg_encrypt(crypto::pad_msg(part), *g_session_key);
+                    enc_us = ms_since(t0) * 1000;
+                } catch (const std::exception& e) {
+                    print(std::string(color::RED) + "  [!] Encryption failed: "
+                        + e.what() + color::RESET + "\n");
+                    continue;
+                }
             }
-            peer_copy = g_chat_peer;
-            try {
-                auto t0 = Clock::now();
-                payload = crypto::msg_encrypt(crypto::pad_msg(input), *g_session_key);
-                enc_us = ms_since(t0) * 1000;
-            } catch (const std::exception& e) {
-                print(std::string(color::RED) + "  [!] Encryption failed: "
-                    + e.what() + color::RESET + "\n");
-                continue;
+
+            // Show own message locally
+            {
+                std::lock_guard<std::mutex> lk(g_print_mtx);
+                std::cout << "\033[1A\033[2K"   // erase "you: " prompt line
+                    << color::CYAN << color::BOLD << "  [you]" << color::RESET
+                    << color::DIM  << " encrypted : " << color::RESET
+                    << color::MAGENTA << payload.substr(0, 40) << "..." << color::RESET << "\n"
+                    << color::CYAN << color::BOLD << "  [you]" << color::RESET
+                    << color::GREEN << " decrypted : " << color::RESET
+                    << color::WHITE << color::BOLD << part << color::RESET
+                    << "\033[2m   (AES-GCM encrypt " << fmt(enc_us, "µs") << ", " << payload.size() / 2
+                    << " B on wire: 12 nonce + 16 tag + " << payload.size() / 2 - 28 << " padded — every message frame is this exact size)\033[0m\n";
             }
-        }
 
-        // Show own message locally
-        {
-            std::lock_guard<std::mutex> lk(g_print_mtx);
-            std::cout << "\033[1A\033[2K"   // erase "you: " prompt line
-                << color::CYAN << color::BOLD << "  [you]" << color::RESET
-                << color::DIM  << " encrypted : " << color::RESET
-                << color::MAGENTA << payload.substr(0, 40) << "..." << color::RESET << "\n"
-                << color::CYAN << color::BOLD << "  [you]" << color::RESET
-                << color::GREEN << " decrypted : " << color::RESET
-                << color::WHITE << color::BOLD << input << color::RESET
-                << "\033[2m   (AES-GCM encrypt " << fmt(enc_us, "µs") << ", " << payload.size() / 2
-                << " B on wire: 12 nonce + 16 tag + " << payload.size() / 2 - 28 << " padded, same size for any text ≤ 254 chars)\033[0m\n";
+            {
+                std::lock_guard<std::mutex> ak(g_ack_mtx);
+                g_pending.push_back(Clock::now());
+            }
+            send_line(fd, "MSG " + peer_copy + " " + payload);
         }
-
-        {
-            std::lock_guard<std::mutex> ak(g_ack_mtx);
-            g_pending.push_back(Clock::now());
-        }
-        send_line(fd, "MSG " + peer_copy + " " + payload);
     }
 
     g_running = false;

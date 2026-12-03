@@ -20,6 +20,7 @@
 
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <filesystem>
@@ -207,21 +208,23 @@ msg_decrypt(const std::string& payload_hex, const mlkem::SecureBuffer<32>& sessi
 
 // ── Traffic-analysis & timing hardening ──────────────────────────────────────
 //
-//  pad_msg   : every message becomes a multiple of PAD_BLOCK bytes before
-//              AES-GCM, so the wire size does not reveal the text length.
+//  pad_msg   : every message becomes exactly FRAME_BYTES before AES-GCM, so
+//              every ciphertext on the wire has the same size whatever the
+//              text. Longer text is split (split_msg) into several frames.
 //              Layout: len_hi | len_lo | text | zero padding.
 //  hold_until: release a reply at a FIXED time after the request arrived,
 //              whatever the crypto took (hides data-dependent processing time,
 //              e.g. ML-KEM decaps varying with the ciphertext). Returns the
 //              real work time in ms.
 
-inline constexpr size_t PAD_BLOCK         = 256;
+inline constexpr size_t FRAME_BYTES       = 512;
+inline constexpr size_t MAX_CHUNK         = FRAME_BYTES - 2;
 inline constexpr double FIXED_KEM_MS      = 5.0;   // handshake reply
 inline constexpr double FIXED_MSG_MS      = 2.0;   // message receipt
 
 inline std::string pad_msg(const std::string& m) {
-    if (m.size() > 0xFFFF) throw std::runtime_error("message too long");
-    size_t total = ((m.size() + 2 + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK;
+    if (m.size() > MAX_CHUNK) throw std::runtime_error("chunk too long");
+    size_t total = FRAME_BYTES;
     std::string p;
     p.reserve(total);
     p.push_back(static_cast<char>(m.size() >> 8));
@@ -238,9 +241,25 @@ inline std::string unpad_msg(const std::string& p) {
     return p.substr(2, len);
 }
 
+// Split text into chunks of at most MAX_CHUNK bytes without cutting a UTF-8 character.
+inline std::vector<std::string> split_msg(const std::string& m) {
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (i < m.size() || out.empty()) {
+        size_t end = std::min(m.size(), i + MAX_CHUNK);
+        while (end < m.size() && end > i && (static_cast<uint8_t>(m[end]) & 0xC0) == 0x80) --end;
+        out.push_back(m.substr(i, end - i));
+        i = end;
+    }
+    return out;
+}
+
 inline double hold_until(std::chrono::steady_clock::time_point t0, double fixed_ms) {
-    double work = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    std::this_thread::sleep_until(t0 + std::chrono::microseconds(static_cast<long>(fixed_ms * 1000)));
+    using namespace std::chrono;
+    double work = duration<double, std::milli>(steady_clock::now() - t0).count();
+    auto deadline = t0 + microseconds(static_cast<long>(fixed_ms * 1000));
+    std::this_thread::sleep_until(deadline - microseconds(300));   // coarse sleep...
+    while (steady_clock::now() < deadline) {}                      // ...then precise spin
     return work;
 }
 
