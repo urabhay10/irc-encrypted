@@ -128,6 +128,8 @@ class BleRadio:
         self.err_shown = set()
         self.notify_seg = 16         # until a central tells us its MTU
         self.my_addr = "?"
+        self.inbound = {}            # address of a central linked to us -> last hello time
+        self.first_seen = {}         # address -> when our scans first saw it
 
     async def start(self, on_rx):
         from bless import BlessServer, GATTCharacteristicProperties as P, GATTAttributePermissions as A
@@ -148,15 +150,21 @@ class BleRadio:
             out(f"{RED}  could not read own Bluetooth address ({e}); will dial every peer{R}")
         asyncio.create_task(self._scan_loop())
         return (f"BLE {self.my_addr}: advertising service {SERVICE_UUID[:8]}…, scanning (LE only); "
-                f"lower address dials, higher waits")
+                f"higher address dials first, the other steps in after 20 s")
 
     def _segment_in(self, seg):
         if len(seg) < self.SEG_HDR.size:
             return
         sid, idx, cnt = self.SEG_HDR.unpack(seg[:self.SEG_HDR.size])
-        if sid == self.MTU_HELLO:                    # a central told us its MTU
-            mtu = struct.unpack("!H", seg[self.SEG_HDR.size:self.SEG_HDR.size + 2])[0]
+        if sid == self.MTU_HELLO:                    # a central's hello: its MTU + its address
+            body = seg[self.SEG_HDR.size:]
+            mtu = struct.unpack("!H", body[:2])[0]
             self.notify_seg = max(16, min(mtu - 3 - self.SEG_HDR.size, 240))
+            who = body[2:].decode(errors="ignore").upper()
+            if who:
+                if who not in self.inbound:
+                    out(f"{CYN}  ⇄ BLE link up: {who} dialled us · two-way (notify + write){R}")
+                self.inbound[who] = time.time()
             return
         now = time.time()
         for k in [k for k, v in self.streams.items() if now - v["t"] > 15]:
@@ -176,11 +184,15 @@ class BleRadio:
                     a = d.address.upper()
                     if a in self.block_macs:
                         continue
-                    if self.my_addr != "?" and a > self.my_addr:
-                        continue                       # higher address: it will dial us
-                    if (a not in self.clients and a not in self.connecting
-                            and time.time() >= self.retry_at.get(a, 0)):
-                        asyncio.create_task(self._connect(d))
+                    now = time.time()
+                    self.first_seen.setdefault(a, now)
+                    if a in self.clients or a in self.connecting or now < self.retry_at.get(a, 0):
+                        continue
+                    if now - self.inbound.get(a, 0) < 25:
+                        continue                       # it already dialled us and is alive
+                    if self.my_addr != "?" and a > self.my_addr and now - self.first_seen[a] < 20:
+                        continue                       # higher address dials first; we step in after 20 s
+                    asyncio.create_task(self._connect(d))
             except Exception as e:
                 out(f"{DIM}  (scan error: {e}){R}")
             await asyncio.sleep(2.0)
@@ -200,9 +212,10 @@ class BleRadio:
             mtu = getattr(c._backend, "_mtu_size", None) or 23
             seg = max(mtu - 3 - self.SEG_HDR.size, 16)
             await c.start_notify(CHAR_UUID, lambda _ch, data: self._segment_in(bytes(data)))
-            await c.write_gatt_char(CHAR_UUID, self.SEG_HDR.pack(self.MTU_HELLO, 0, 1) + struct.pack("!H", mtu),
-                                    response=True)
+            hello = self.SEG_HDR.pack(self.MTU_HELLO, 0, 1) + struct.pack("!H", mtu) + self.my_addr.encode()
+            await c.write_gatt_char(CHAR_UUID, hello, response=True)
             self.clients[addr] = (c, seg)
+            asyncio.create_task(self._keepalive(addr, c, hello))
             out(f"{CYN}  ⇄ BLE link up: {addr} ({dev.name or '?'}) · ATT MTU {mtu} · two-way (write + notify){R}")
         except Exception as e:
             self.retry_at[addr] = time.time() + random.uniform(8, 15)
@@ -219,13 +232,25 @@ class BleRadio:
         finally:
             self.connecting.discard(addr)
 
+    async def _keepalive(self, addr, c, hello):
+        # repeat the hello so the peripheral knows this link is still alive
+        while self.clients.get(addr, (None,))[0] is c:
+            await asyncio.sleep(10)
+            try:
+                await c.write_gatt_char(CHAR_UUID, hello, response=True)
+            except Exception:
+                if not c.is_connected:
+                    self._gone(addr, "keepalive failed")
+                return
+
     def _gone(self, addr, why):
         self.retry_at[addr] = time.time() + random.uniform(3, 6)
         if self.clients.pop(addr, None) is not None:
             out(f"{YEL}  ⇄ BLE link down: {addr} ({why}){R}")
 
     def peers(self):
-        return f"{len(self.clients)} dialled"
+        live_in = sum(1 for t in self.inbound.values() if time.time() - t < 25)
+        return f"{len(self.clients)} dialled + {live_in} dialled us"
 
     async def _write_all(self, addr, c, seg, data):
         sid = random.randrange(0, 0xFFFF)
