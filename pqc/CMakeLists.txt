@@ -121,6 +121,13 @@ if(BUILD_BENCHMARKS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bench_mlke
     target_include_directories(bench_mlkem PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include/mlkem)
     target_compile_options(bench_mlkem PRIVATE -O3 -march=native)
+
+    # ML-KEM vs OpenSSL RSA-OAEP; same flags as the library (-O2) for both.
+    add_executable(bench_pqc_vs_rsa benchmarks/bench_pqc_vs_rsa.cpp)
+    target_link_libraries(bench_pqc_vs_rsa mlkem OpenSSL::Crypto)
+    target_include_directories(bench_pqc_vs_rsa PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/mlkem)
+    target_compile_options(bench_pqc_vs_rsa PRIVATE -O2)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -134,6 +141,15 @@ target_include_directories(kyber_sender PRIVATE
 add_executable(kyber_receiver apps/kyber_receiver.cpp)
 target_link_libraries(kyber_receiver mlkem)
 target_include_directories(kyber_receiver PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mlkem)
+
+add_executable(walkthrough apps/walkthrough.cpp)
+target_link_libraries(walkthrough mlkem)
+target_include_directories(walkthrough PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/mlkem)
+add_executable(explain apps/explain.cpp)
+target_link_libraries(explain mlkem)
+target_include_directories(explain PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include/mlkem)
 
 # ---------------------------------------------------------------------------

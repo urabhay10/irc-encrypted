@@ -40,8 +40,9 @@ void k_pke_keygen(K_PKE_Key<SecurityLevel> &key, const uint8_t d[32]) {
         cbd_eta(e.vec[i], prf_buf, ETA1);
         secure_zero(prf_buf, PRF_BYTES_ETA1);
     }
-    // sigma is derived from d (which the caller already manages); wipe our copy
-    secure_zero(g_out, sizeof(g_out));
+    // sigma is derived from d (which the caller already manages); wipe our copy.
+    // Keep rho (g_out[0..32]): it is public and still needed for A^ and ek below.
+    secure_zero(g_out + 32, 32);
 
     // NTT-encode s and e in place
     polyvec_to_ntt(s);

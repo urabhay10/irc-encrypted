@@ -1,0 +1,76 @@
+========================================================================
+PART 1  Shor order-finding, N = 15, a = 7  (12 qubits, statevector)
+========================================================================
+  y=128  phase=0.500  r=2   541 ###########  factors=[]
+  y= 64  phase=0.250  r=4   524 ##########  factors=[3, 5]
+  y=  0  phase=0.000  r=1   499 ##########  factors=[]
+  y=192  phase=0.750  r=4   484 #########  factors=[3, 5]
+  -> 15 = 3 x 5; private key d=3; ciphertext 13 decrypts to 7 (plaintext 7)  RSA BROKEN
+
+========================================================================
+PART 2  Same Shor/HSP circuit on LWE  b = A*s + e  (mod 8), 12 qubits
+========================================================================
+
+  e = 0  (noise-free, linear algebra / DLP-like)
+    s=0 e=[0, 0]   b=[0, 0]   guess=0 OK   P(s)=1.000 #########################
+    s=1 e=[0, 0]   b=[3, 5]   guess=1 OK   P(s)=1.000 #########################
+    s=2 e=[0, 0]   b=[6, 2]   guess=2 OK   P(s)=1.000 #########################
+    s=3 e=[0, 0]   b=[1, 7]   guess=3 OK   P(s)=1.000 #########################
+    s=4 e=[0, 0]   b=[4, 4]   guess=4 OK   P(s)=1.000 #########################
+    s=5 e=[0, 0]   b=[7, 1]   guess=5 OK   P(s)=1.000 #########################
+    s=6 e=[0, 0]   b=[2, 6]   guess=6 OK   P(s)=1.000 #########################
+    s=7 e=[0, 0]   b=[5, 3]   guess=7 OK   P(s)=1.000 #########################
+    secrets recovered: 8/8   mean P(candidate==s)=1.000   samples obeying y_z*s+y_t=0: 1.000   (random guess = 0.125)
+
+  e != 0 (Learning With Errors, the ML-KEM case)
+    s=0 e=[1, 1]   b=[1, 1]   guess=5 FAIL  P(s)=0.000 
+    s=1 e=[1, -1]  b=[4, 4]   guess=4 FAIL  P(s)=0.000 
+    s=2 e=[-1, -1] b=[5, 1]   guess=5 FAIL  P(s)=0.000 
+    s=3 e=[-1, -1] b=[0, 6]   guess=4 FAIL  P(s)=0.000 
+    s=4 e=[-1, 1]  b=[3, 5]   guess=1 FAIL  P(s)=0.000 
+    s=5 e=[1, -1]  b=[0, 0]   guess=0 FAIL  P(s)=0.000 
+    s=6 e=[-1, 1]  b=[1, 7]   guess=3 FAIL  P(s)=0.000 
+    s=7 e=[1, -1]  b=[6, 2]   guess=2 FAIL  P(s)=0.000 
+    secrets recovered: 0/8   mean P(candidate==s)=0.000   samples obeying y_z*s+y_t=0: 0.127   (random guess = 0.125)
+
+  candidate distribution, noisy s=0: {1: 0.26, 3: 0.231, 5: 0.263, 7: 0.245}
+
+========================================================================
+PART 3  Same attack, errors drawn from ML-KEM's CBD(eta=2), 24 random trials
+========================================================================
+    s=4 e=[-1, 2]  guess=4 OK 
+    s=5 e=[-1, -1] guess=4 FAIL
+    s=6 e=[1, 0]   guess=4 FAIL
+    s=0 e=[0, 0]   guess=0 OK 
+    s=3 e=[-1, 1]  guess=0 FAIL
+    s=3 e=[-1, 0]  guess=4 FAIL
+    s=2 e=[-1, 1]  guess=7 FAIL
+    s=5 e=[0, -1]  guess=4 FAIL
+    s=2 e=[-2, -2] guess=4 FAIL
+    s=1 e=[-1, 0]  guess=4 FAIL
+    s=4 e=[-2, -1] guess=4 OK 
+    s=6 e=[0, 0]   guess=6 OK 
+    s=3 e=[0, 0]   guess=3 OK 
+    s=0 e=[0, 0]   guess=0 OK 
+    s=3 e=[0, 0]   guess=3 OK 
+    s=1 e=[-1, 0]  guess=4 FAIL
+    s=5 e=[0, -2]  guess=1 FAIL
+    s=7 e=[2, -1]  guess=4 FAIL
+    s=2 e=[0, 1]   guess=4 FAIL
+    s=1 e=[0, 1]   guess=4 FAIL
+    s=7 e=[2, 2]   guess=5 FAIL
+    s=6 e=[2, -2]  guess=4 FAIL
+    s=0 e=[1, 0]   guess=4 FAIL
+    s=1 e=[1, 1]   guess=4 FAIL
+    recovered 7/24; e=[0,0] in 5 trials (recovered 5); e!=0 in 19 trials (recovered 2)
+    ML-KEM-768 has 768 error coefficients: P(all zero) = 10^-327
+
+========================================================================
+PART 4  Grover key search (the quantum attack on AES), 4-bit toy key
+========================================================================
+    iterations=0  P(correct key)=0.0625 ##
+    iterations=1  P(correct key)=0.4727 ############
+    iterations=2  P(correct key)=0.9084 #######################
+    iterations=3  P(correct key)=0.9613 ########################
+    iterations=4  P(correct key)=0.5817 ###############
+    optimum 3 iterations vs 8 expected classical tries: quadratic speed-up only -> AES-256 keeps ~128-bit strength

@@ -35,3 +35,14 @@ install_manifest.txt
 
 # Secrets / key material
 *.keypair
+
+# Local-only (demo prep)
+.cache/
+compile_commands.json
+quantum_sim/.venv/
+pqc/build-variants/
+pqc/benchmarks/results/
+pqc/benchmarks/results_long/
+pqc/benchmarks/combined/
+pqc/benchmarks/final_report/
+__pycache__/

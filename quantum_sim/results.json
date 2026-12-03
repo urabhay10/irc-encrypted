@@ -1,0 +1,1171 @@
+{
+  "shor_15": {
+    "a": 7,
+    "counting_qubits": 8,
+    "shots": 2048,
+    "peaks": [
+      {
+        "measured": 128,
+        "phase": 0.5,
+        "r_guess": 2,
+        "count": 541,
+        "factors": []
+      },
+      {
+        "measured": 64,
+        "phase": 0.25,
+        "r_guess": 4,
+        "count": 524,
+        "factors": [
+          3,
+          5
+        ]
+      },
+      {
+        "measured": 0,
+        "phase": 0.0,
+        "r_guess": 1,
+        "count": 499,
+        "factors": []
+      },
+      {
+        "measured": 192,
+        "phase": 0.75,
+        "r_guess": 4,
+        "count": 484,
+        "factors": [
+          3,
+          5
+        ]
+      }
+    ],
+    "factors": [
+      3,
+      5
+    ],
+    "rsa_toy": {
+      "N": 15,
+      "e": 3,
+      "recovered_d": 3,
+      "ciphertext": 13,
+      "decrypted": 7,
+      "plaintext": 7
+    }
+  },
+  "lwe": {
+    "q": 8,
+    "n": 1,
+    "m": 2,
+    "A": [
+      3,
+      5
+    ],
+    "noise_free": [
+      {
+        "s": 0,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 0,
+        "recovered": true,
+        "candidate_dist": {
+          "0": 1.0
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          3,
+          5
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 1,
+        "recovered": true,
+        "candidate_dist": {
+          "1": 1.0
+        }
+      },
+      {
+        "s": 2,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          6,
+          2
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 2,
+        "recovered": true,
+        "candidate_dist": {
+          "2": 1.0
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 3,
+        "recovered": true,
+        "candidate_dist": {
+          "3": 1.0
+        }
+      },
+      {
+        "s": 4,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          4,
+          4
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 4,
+        "recovered": true,
+        "candidate_dist": {
+          "4": 1.0
+        }
+      },
+      {
+        "s": 5,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          7,
+          1
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 5,
+        "recovered": true,
+        "candidate_dist": {
+          "5": 1.0
+        }
+      },
+      {
+        "s": 6,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          2,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 6,
+        "recovered": true,
+        "candidate_dist": {
+          "6": 1.0
+        }
+      },
+      {
+        "s": 7,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          5,
+          3
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 7,
+        "recovered": true,
+        "candidate_dist": {
+          "7": 1.0
+        }
+      }
+    ],
+    "noisy": [
+      {
+        "s": 0,
+        "e": [
+          1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          1
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 5,
+        "recovered": false,
+        "candidate_dist": {
+          "1": 0.26,
+          "3": 0.231,
+          "5": 0.263,
+          "7": 0.245
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          4,
+          4
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "4": 1.0
+        }
+      },
+      {
+        "s": 2,
+        "e": [
+          -1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          5,
+          1
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.1333,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 5,
+        "recovered": false,
+        "candidate_dist": {
+          "1": 0.26,
+          "3": 0.231,
+          "5": 0.263,
+          "7": 0.245
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          -1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.1338,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.252,
+          "2": 0.238,
+          "4": 0.264,
+          "6": 0.245
+        }
+      },
+      {
+        "s": 4,
+        "e": [
+          -1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          3,
+          5
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 1,
+        "recovered": false,
+        "candidate_dist": {
+          "1": 1.0
+        }
+      },
+      {
+        "s": 5,
+        "e": [
+          1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 0,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 1.0
+        }
+      },
+      {
+        "s": 6,
+        "e": [
+          -1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 3,
+        "recovered": false,
+        "candidate_dist": {
+          "3": 1.0
+        }
+      },
+      {
+        "s": 7,
+        "e": [
+          1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          6,
+          2
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1245,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 2,
+        "recovered": false,
+        "candidate_dist": {
+          "2": 1.0
+        }
+      }
+    ]
+  },
+  "lwe_mlkem_cbd": {
+    "eta": 2,
+    "trials": 24,
+    "rows": [
+      {
+        "s": 4,
+        "e": [
+          -1,
+          2
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          3,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1367,
+        "P(candidate == s)": 0.1455,
+        "majority_guess": 4,
+        "recovered": true,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 5,
+        "e": [
+          -1,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          6,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.1299,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.24,
+          "2": 0.223,
+          "4": 0.279,
+          "6": 0.258
+        }
+      },
+      {
+        "s": 6,
+        "e": [
+          1,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          3,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1299,
+        "P(candidate == s)": 0.125,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 0,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 0,
+        "recovered": true,
+        "candidate_dist": {
+          "0": 1.0
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          -1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1338,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 0,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 1.0
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          -1,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1191,
+        "P(candidate == s)": 0.1119,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 2,
+        "e": [
+          -1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          5,
+          3
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.1338,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 7,
+        "recovered": false,
+        "candidate_dist": {
+          "7": 1.0
+        }
+      },
+      {
+        "s": 5,
+        "e": [
+          0,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          7,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1221,
+        "P(candidate == s)": 0.1325,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 2,
+        "e": [
+          -2,
+          -2
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          4,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 16,
+        "frac_samples_consistent_with_s": 0.2529,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.495,
+          "4": 0.505
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          -1,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          2,
+          5
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1152,
+        "P(candidate == s)": 0.1194,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 4,
+        "e": [
+          -2,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          2,
+          3
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1367,
+        "P(candidate == s)": 0.1455,
+        "majority_guess": 4,
+        "recovered": true,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 6,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          2,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 6,
+        "recovered": true,
+        "candidate_dist": {
+          "6": 1.0
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 3,
+        "recovered": true,
+        "candidate_dist": {
+          "3": 1.0
+        }
+      },
+      {
+        "s": 0,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          0,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 0,
+        "recovered": true,
+        "candidate_dist": {
+          "0": 1.0
+        }
+      },
+      {
+        "s": 3,
+        "e": [
+          0,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 1.0,
+        "P(candidate == s)": 1.0,
+        "majority_guess": 3,
+        "recovered": true,
+        "candidate_dist": {
+          "3": 1.0
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          -1,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          2,
+          5
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1152,
+        "P(candidate == s)": 0.1194,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 5,
+        "e": [
+          0,
+          -2
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          7,
+          7
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.2441,
+        "P(candidate == s)": 0.2637,
+        "majority_guess": 1,
+        "recovered": false,
+        "candidate_dist": {
+          "1": 0.268,
+          "3": 0.225,
+          "5": 0.264,
+          "7": 0.243
+        }
+      },
+      {
+        "s": 7,
+        "e": [
+          2,
+          -1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          7,
+          2
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1152,
+        "P(candidate == s)": 0.1045,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 2,
+        "e": [
+          0,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          6,
+          3
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1279,
+        "P(candidate == s)": 0.1213,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          0,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          3,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1152,
+        "P(candidate == s)": 0.1194,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 7,
+        "e": [
+          2,
+          2
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          7,
+          5
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 16,
+        "frac_samples_consistent_with_s": 0.2559,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 5,
+        "recovered": false,
+        "candidate_dist": {
+          "1": 0.493,
+          "5": 0.507
+        }
+      },
+      {
+        "s": 6,
+        "e": [
+          2,
+          -2
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          4,
+          4
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 8,
+        "frac_samples_consistent_with_s": 0.2549,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "4": 1.0
+        }
+      },
+      {
+        "s": 0,
+        "e": [
+          1,
+          0
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          1,
+          0
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 64,
+        "frac_samples_consistent_with_s": 0.1338,
+        "P(candidate == s)": 0.1399,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.14,
+          "1": 0.119,
+          "2": 0.121,
+          "3": 0.112,
+          "4": 0.146,
+          "5": 0.132,
+          "6": 0.125,
+          "7": 0.104
+        }
+      },
+      {
+        "s": 1,
+        "e": [
+          1,
+          1
+        ],
+        "A": [
+          3,
+          5
+        ],
+        "b": [
+          4,
+          6
+        ],
+        "qubits": 12,
+        "distinct_outcomes": 32,
+        "frac_samples_consistent_with_s": 0.1299,
+        "P(candidate == s)": 0.0,
+        "majority_guess": 4,
+        "recovered": false,
+        "candidate_dist": {
+          "0": 0.24,
+          "2": 0.223,
+          "4": 0.279,
+          "6": 0.258
+        }
+      }
+    ],
+    "recovered_total": 7,
+    "e_all_zero": 5,
+    "recovered_when_e_zero": 5,
+    "e_nonzero": 19,
+    "recovered_when_e_nonzero": 2,
+    "P(e=0) per coefficient": 0.375,
+    "log10 P(all 768 error coeffs = 0) for ML-KEM-768": -327.14398638511193
+  },
+  "grover_aes_toy": {
+    "key_bits": 4,
+    "search_space": 16,
+    "classical_expected_tries": 8,
+    "optimal_iterations_pi/4*sqrt(N)": 3,
+    "rows": [
+      {
+        "iterations": 0,
+        "P(key)": 0.0625
+      },
+      {
+        "iterations": 1,
+        "P(key)": 0.4727
+      },
+      {
+        "iterations": 2,
+        "P(key)": 0.9084
+      },
+      {
+        "iterations": 3,
+        "P(key)": 0.9613
+      },
+      {
+        "iterations": 4,
+        "P(key)": 0.5817
+      }
+    ],
+    "best": {
+      "iterations": 3,
+      "P(key)": 0.9613
+    },
+    "AES-256 Grover iterations ~2^128 (sequential)": true
+  }
+}
