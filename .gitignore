@@ -46,3 +46,4 @@ pqc/benchmarks/results_long/
 pqc/benchmarks/combined/
 pqc/benchmarks/final_report/
 __pycache__/
+blemesh/.venv/

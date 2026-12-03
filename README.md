@@ -63,6 +63,7 @@ ssproj/
 │   └── src/                ← FIPS 203 implementation (self-contained SHA-3, NTT, etc.)
 │
 ├── bitchat/                ← Serverless Bluetooth chat, same crypto (see "bitchat" below)
+├── blemesh/                ← BLE mesh (multi-hop) chat, same crypto (see "blemesh" below)
 │
 └── irc/                    ← IRC chat system (Ghruank Kothare)
     ├── crypto.hpp          ← Thin wrapper: encapsulate / decapsulate / encrypt / decrypt
@@ -297,6 +298,19 @@ Fallback over Wi-Fi/LAN with identical crypto (TCP port 6670): `./bitchat host -
 | `scan` finds nothing | `bluetoothctl discoverable on` on the other laptop |
 
 Limits: 1-to-1 only (no multi-hop mesh relay), Linux only (BlueZ).
+
+---
+
+## blemesh — BLE Mesh (multi-hop, bitchat-style)
+
+`blemesh/` takes the idea further: laptops form a **Bluetooth Low Energy mesh** where messages hop
+through other nodes (TTL 7, duplicate suppression, 180-byte fragments), still end-to-end ML-KEM-768 +
+AES-256-GCM so relays see only ciphertext. Python (bleak/bless over BlueZ) calling our C++ library via `ctypes`.
+
+```bash
+cd blemesh && ./setup.sh && ./blemesh.sh --nick abhay
+```
+Full details, 3-laptop relay demo and a no-Bluetooth simulation: [`blemesh/README.md`](blemesh/README.md).
 
 ---
 
